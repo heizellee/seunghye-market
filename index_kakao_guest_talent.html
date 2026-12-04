@@ -11,6 +11,206 @@ box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:en
 :root[data-theme="dark"]{--bg:#17161a;--card:#222126;--text:#f0eeea;--muted:#a09c96;--line:#35333a;--accent:#f08a55;--ok:#4cc57f;--wait:#e9b23c;--done:#9a9a9a;--img:#2c2b31}
 *{box-sizing:border-box}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
+  <script>
+(function () {
+  const dataEl = document.getElementById('data');
+  const appEl = document.getElementById('app');
+  if (!dataEl || !appEl) return;
+
+  const baseData = JSON.parse(dataEl.textContent || '{"title":"승혜마켓","items":[]}');
+  const state = {
+    title: baseData.title || '승혜마켓',
+    items: (baseData.items || []).map(it => ({
+      ...it,
+      kind: it.kind || (String(it.id || '').startsWith('t') ? 'talent' : 'item'),
+      status: it.status || 'av',
+      img: it.img || ''
+    })),
+    tab: 'all',
+    statusFilter: 'all',
+    previewImg: '',
+    notice: ''
+  };
+
+  const statusText = { av: '가능', re: '예약중', so: '완료' };
+  const statusClass = { av: 's-av', re: 's-re', so: 's-so' };
+
+  function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  function exportHtml() {
+    const clone = document.documentElement.cloneNode(true);
+    const cloneData = clone.querySelector('#data');
+    const cloneApp = clone.querySelector('#app');
+    const payload = JSON.stringify({ title: state.title, items: state.items }, null, 2)
+      .replace(/<\/script>/gi, '<\\/script>');
+    if (cloneData) cloneData.textContent = '\n' + payload + '\n';
+    if (cloneApp) cloneApp.innerHTML = '';
+
+    const blob = new Blob(['<!DOCTYPE html>\n' + clone.outerHTML], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'index_kakao_guest_talent_3_updated.html';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    state.notice = '현재 목록이 <script id="data">에 반영된 HTML 파일을 저장했습니다.';
+    render();
+  }
+
+  function render() {
+    const visible = state.items.filter(it =>
+      (state.tab === 'all' || it.kind === state.tab) &&
+      (state.statusFilter === 'all' || it.status === state.statusFilter)
+    );
+
+    appEl.innerHTML = `
+      <div class="wrap">
+        <h1>${esc(state.title)}</h1>
+        <p class="sub">재능 및 물품 등록 후 HTML 저장으로 &lt;script id="data"&gt;에 반영할 수 있습니다.</p>
+
+        <div class="tabs">
+          <button type="button" class="tab ${state.tab === 'all' ? 'on' : ''}" data-tab="all">전체 (${state.items.length})</button>
+          <button type="button" class="tab ${state.tab === 'talent' ? 'on' : ''}" data-tab="talent">재능 (${state.items.filter(i => i.kind === 'talent').length})</button>
+          <button type="button" class="tab ${state.tab === 'item' ? 'on' : ''}" data-tab="item">물품 (${state.items.filter(i => i.kind === 'item').length})</button>
+        </div>
+
+        <form class="admin" id="talentForm">
+          <h2>새 재능 · 물품 등록</h2>
+          <div class="row">
+            <div>
+              <label for="inKind">구분</label>
+              <select id="inKind" name="kind">
+                <option value="talent" ${state.tab === 'talent' ? 'selected' : ''}>재능</option>
+                <option value="item" ${state.tab !== 'talent' ? 'selected' : ''}>물품</option>
+              </select>
+            </div>
+            <div>
+              <label for="inName">제목*</label>
+              <input id="inName" name="name" type="text" required placeholder="예: 독일어 회화 과외">
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label for="inPrice">가격/조건</label>
+              <input id="inPrice" name="price" type="number" min="0" value="0">
+            </div>
+            <div>
+              <label for="inCond">방식/상태</label>
+              <input id="inCond" name="cond" type="text" placeholder="예: 온라인 / 거의 새것">
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label for="inStatus">상태</label>
+              <select id="inStatus" name="status">
+                <option value="av">가능</option>
+                <option value="re">예약중</option>
+                <option value="so">완료</option>
+              </select>
+            </div>
+            <div>
+              <label for="inImg">사진 첨부</label>
+              <input id="inImg" type="file" accept="image/*">
+              ${state.previewImg ? `<img src="${esc(state.previewImg)}" class="prev" alt="미리보기">` : ''}
+            </div>
+          </div>
+          <div style="margin-bottom:10px">
+            <label for="inReason">상세 설명 / 사유</label>
+            <textarea id="inReason" name="reason"></textarea>
+          </div>
+          <button type="submit" class="btn">목록에 등록</button>
+          <button type="button" class="btn g" id="exportBtn">&lt;script id="data"&gt; 반영해 HTML 저장</button>
+          <span class="msg">${esc(state.notice)}</span>
+        </form>
+
+        <div class="chips">
+          <button type="button" class="chip ${state.statusFilter === 'all' ? 'on' : ''}" data-st="all">전체</button>
+          <button type="button" class="chip ${state.statusFilter === 'av' ? 'on' : ''}" data-st="av">가능</button>
+          <button type="button" class="chip ${state.statusFilter === 're' ? 'on' : ''}" data-st="re">예약중</button>
+          <button type="button" class="chip ${state.statusFilter === 'so' ? 'on' : ''}" data-st="so">완료</button>
+        </div>
+
+        ${visible.length ? `<div class="grid">${visible.map(it => `
+          <div class="card">
+            <div class="ph ${it.status === 'so' ? 'done' : ''}">
+              ${it.img ? `<img src="${esc(it.img)}" alt="${esc(it.name)}">` : `<div class="noimg">이미지 없음</div>`}
+              <span class="badge ${statusClass[it.status] || 's-av'}">${statusText[it.status] || '가능'}</span>
+            </div>
+            <div class="body">
+              <div class="name">[${it.kind === 'talent' ? '재능' : '물품'}] ${esc(it.name)}</div>
+              <div class="price">${Number(it.price || 0) === 0 ? '무료/교환' : esc(it.price)}</div>
+              ${it.cond ? `<span class="cond">${esc(it.cond)}</span>` : ''}
+              ${it.reason ? `<div class="reason"><b>설명:</b> ${esc(it.reason)}</div>` : ''}
+              <div class="acts">
+                <select data-change-status="${esc(it.id)}">
+                  <option value="av" ${it.status === 'av' ? 'selected' : ''}>가능</option>
+                  <option value="re" ${it.status === 're' ? 'selected' : ''}>예약중</option>
+                  <option value="so" ${it.status === 'so' ? 'selected' : ''}>완료</option>
+                </select>
+                <button type="button" class="btn g sm" data-del="${esc(it.id)}">삭제</button>
+              </div>
+            </div>
+          </div>
+        `).join('')}</div>` : `<div class="empty">항목이 없습니다.</div>`}
+      </div>
+    `;
+
+    appEl.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { state.tab = b.dataset.tab; render(); });
+    appEl.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { state.statusFilter = b.dataset.st; render(); });
+    appEl.querySelector('#exportBtn').onclick = exportHtml;
+
+    const fileInput = appEl.querySelector('#inImg');
+    fileInput.onchange = e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) { state.previewImg = ''; render(); return; }
+      const r = new FileReader();
+      r.onload = () => { state.previewImg = String(r.result || ''); render(); };
+      r.readAsDataURL(f);
+    };
+
+    appEl.querySelector('#talentForm').onsubmit = e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const name = String(fd.get('name') || '').trim();
+      if (!name) return;
+      const kind = String(fd.get('kind') || 'talent');
+      state.items.unshift({
+        id: (kind === 'talent' ? 't' : 'i') + Date.now(),
+        kind,
+        name,
+        price: Number(fd.get('price') || 0),
+        cond: String(fd.get('cond') || '').trim(),
+        reason: String(fd.get('reason') || '').trim(),
+        status: String(fd.get('status') || 'av'),
+        img: state.previewImg
+      });
+      state.previewImg = '';
+      state.notice = '목록에 추가되었습니다. 파일에 남기려면 HTML 저장을 누르세요.';
+      render();
+    };
+
+    appEl.querySelectorAll('[data-change-status]').forEach(sel => {
+      sel.onchange = () => {
+        const target = state.items.find(i => i.id === sel.dataset.changeStatus);
+        if (target) { target.status = sel.value; render(); }
+      };
+    });
+
+    appEl.querySelectorAll('[data-del]').forEach(btn => {
+      btn.onclick = () => {
+        state.items = state.items.filter(i => i.id !== btn.dataset.del);
+        render();
+      };
+    });
+  }
+
+  render();
+})();
+</script>
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;line-height:1.5}
 .wrap{max-width:1000px;margin:0 auto;padding:28px 16px 60px}
 .top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:4px}
